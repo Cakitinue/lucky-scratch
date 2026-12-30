@@ -79,7 +79,7 @@
   const CONFETTI_COLORS = ["#e98ea7", "#f1c961", "#fff0b5", "#f5b6c7", "#c9607c", "#fffaf0"];
   const FONT_STACK = '"KuaiLe", "YouYuan", "幼圆", "Microsoft YaHei", sans-serif';
   const TAU = Math.PI * 2;
-  const REVEAL_THRESHOLD = 0.56;
+  const REVEAL_THRESHOLD = 0.30;
 
   const cardElements = Array.from(document.querySelectorAll(".gift-card"));
   const confettiLayer = document.getElementById("confettiLayer");
@@ -541,18 +541,20 @@
 
       solvedCount += 1;
       updateProgress();
-      if (solvedCount === cardElements.length) {
+      const isFinalReveal = solvedCount === cardElements.length;
+      playRevealSound(isFinalReveal);
+      if (isFinalReveal) {
         enterBirthdayPhase();
       }
       showToast(
-        solvedCount === cardElements.length
+        isFinalReveal
           ? "两个快递取件码都找到啦，妈妈，生日快乐！"
           : `找到啦！${index === 0 ? "第一个" : "第二个"}幸运号码是 ${item.code}`
       );
 
       if (!prefersReducedMotion) {
         const rect = scratchWrap.getBoundingClientRect();
-        burstConfetti(rect.left + rect.width / 2, rect.top + rect.height / 2, solvedCount === cardElements.length ? 42 : 22);
+        burstConfetti(rect.left + rect.width / 2, rect.top + rect.height / 2, isFinalReveal ? 42 : 22);
       }
     }
 
@@ -581,6 +583,7 @@
       state.lastPoint = point;
       scratchWrap.classList.add("is-scratching");
       scratchPatch(point);
+      playScratchSound(0.75);
 
       try {
         canvas.setPointerCapture(event.pointerId);
@@ -604,6 +607,7 @@
         }
         state.lastPoint = point;
       });
+      playScratchSound(1);
       maybeReveal();
     });
 
@@ -703,11 +707,10 @@
     document.body.classList.add("is-celebrating");
     renderTitle(BIRTHDAY_COPY.title);
 
-    if (window.scrollY > 24) {
-      window.setTimeout(() => {
-        window.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
-      }, 1900);
-    }
+    // 两张都刮开后，一定回到最上面，让妈妈看到标题和祝福的变化。
+    window.setTimeout(() => {
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion ? "auto" : "smooth" });
+    }, 420);
   }
 
   // --------------------------------------------------------------------------
@@ -765,6 +768,179 @@
       piece.addEventListener("animationend", () => piece.remove(), { once: true });
       confettiLayer.appendChild(piece);
       window.setTimeout(() => piece.remove(), 3200);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  //  刮卡与揭晓音效
+  // --------------------------------------------------------------------------
+
+  let sfxContext = null;
+  let sfxMasterGain = null;
+  let sfxNoiseBuffer = null;
+  let lastScratchSoundAt = 0;
+
+  function ensureSoundContext() {
+    if (sfxContext) {
+      if (sfxContext.state !== "running") {
+        try {
+          const resuming = sfxContext.resume();
+          if (resuming && typeof resuming.catch === "function") {
+            resuming.catch(() => {});
+          }
+        } catch (error) {
+          // 某些浏览器不允许在非手势中恢复，下一次手势会再试。
+        }
+      }
+      return sfxContext;
+    }
+
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+
+    try {
+      sfxContext = new AudioContextClass();
+      sfxMasterGain = sfxContext.createGain();
+      sfxMasterGain.gain.value = 0.75;
+      sfxMasterGain.connect(sfxContext.destination);
+    } catch (error) {
+      sfxContext = null;
+      sfxMasterGain = null;
+      return null;
+    }
+
+    if (sfxContext.state !== "running") {
+      try {
+        const resuming = sfxContext.resume();
+        if (resuming && typeof resuming.catch === "function") {
+          resuming.catch(() => {});
+        }
+      } catch (error) {
+        // 忽略：下一次用户手势会再次尝试恢复。
+      }
+    }
+    return sfxContext;
+  }
+
+  function initSoundUnlock() {
+    const unlock = () => {
+      ensureSoundContext();
+    };
+    ["pointerdown", "pointerup", "touchend", "click", "keydown"].forEach((type) => {
+      window.addEventListener(type, unlock, { capture: true, passive: true });
+    });
+  }
+
+  function getScratchNoiseBuffer(context) {
+    if (sfxNoiseBuffer) return sfxNoiseBuffer;
+    const length = Math.floor(context.sampleRate * 0.28);
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let index = 0; index < length; index += 1) {
+      data[index] = Math.random() * 2 - 1;
+    }
+    sfxNoiseBuffer = buffer;
+    return sfxNoiseBuffer;
+  }
+
+  function playScratchSound(intensity = 1) {
+    const context = ensureSoundContext();
+    if (!context || !sfxMasterGain) return;
+    if (context.state !== "running") return;
+
+    const nowMs = performance.now();
+    if (nowMs - lastScratchSoundAt < 38) return;
+    lastScratchSoundAt = nowMs;
+
+    try {
+      const now = context.currentTime;
+      const source = context.createBufferSource();
+      source.buffer = getScratchNoiseBuffer(context);
+      source.playbackRate.value = 0.78 + Math.random() * 0.55;
+
+      const filter = context.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 1100 + Math.random() * 1600;
+      filter.Q.value = 0.85;
+
+      const gain = context.createGain();
+      const peak = 0.06 + 0.04 * Math.max(0, Math.min(1, intensity));
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(sfxMasterGain);
+      source.start(now);
+      source.stop(now + 0.085);
+    } catch (error) {
+      // 音效失败不影响刮卡。
+    }
+  }
+
+  function playRevealSound(isFinal) {
+    const context = ensureSoundContext();
+    if (!context || !sfxMasterGain) return;
+
+    const schedule = () => {
+      try {
+        const now = context.currentTime;
+        const notes = isFinal ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [783.99, 1046.5];
+        const step = isFinal ? 0.085 : 0.13;
+
+        notes.forEach((frequency, index) => {
+          const start = now + index * step;
+          const duration = isFinal ? 0.52 : 0.4;
+          const oscillator = context.createOscillator();
+          const gain = context.createGain();
+          oscillator.type = "triangle";
+          oscillator.frequency.setValueAtTime(frequency, start);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.linearRampToValueAtTime(isFinal ? 0.11 : 0.13, start + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+          oscillator.connect(gain);
+          gain.connect(sfxMasterGain);
+          oscillator.start(start);
+          oscillator.stop(start + duration + 0.02);
+        });
+
+        if (isFinal) {
+          const sparkle = context.createOscillator();
+          const sparkleGain = context.createGain();
+          const start = now + 0.42;
+          sparkle.type = "sine";
+          sparkle.frequency.setValueAtTime(1567.98, start);
+          sparkleGain.gain.setValueAtTime(0.0001, start);
+          sparkleGain.gain.linearRampToValueAtTime(0.055, start + 0.02);
+          sparkleGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.5);
+          sparkle.connect(sparkleGain);
+          sparkleGain.connect(sfxMasterGain);
+          sparkle.start(start);
+          sparkle.stop(start + 0.52);
+        }
+      } catch (error) {
+        // 音效失败不影响揭晓。
+      }
+    };
+
+    if (context.state === "running") {
+      schedule();
+      return;
+    }
+
+    // 如果声音还没被浏览器允许，等用户手势把音频上下文恢复后再响。
+    try {
+      const resuming = context.resume();
+      if (resuming && typeof resuming.then === "function") {
+        resuming
+          .then(() => {
+            if (context.state === "running") schedule();
+          })
+          .catch(() => {});
+      }
+    } catch (error) {
+      // 某些浏览器不允许此时恢复，忽略。
     }
   }
 
@@ -920,6 +1096,7 @@
   }
 
   initMusic();
+  initSoundUnlock();
 
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);

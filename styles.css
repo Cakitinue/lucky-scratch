@@ -1097,6 +1097,107 @@ body.is-celebrating .prize__note {
   }
 }
 
+/* 手机端紧凑布局：尽量让标题和两张卡片在一屏内同时看到 */
+@media (max-width: 560px) {
+  .page {
+    padding: 30px 22px 22px;
+  }
+
+  .hero-kicker {
+    padding: 5px 12px 4px;
+  }
+
+  .hero-title {
+    margin-top: 6px;
+    margin-bottom: 1px;
+  }
+
+  .hero-flourish {
+    margin-top: 8px;
+    margin-bottom: 4px;
+  }
+
+  .hero-copy {
+    line-height: 1.4;
+  }
+
+  .surprises {
+    margin-top: 10px;
+  }
+
+  .section-heading {
+    margin-bottom: 10px;
+    padding: 5px 12px 6px;
+  }
+
+  .section-heading h2 {
+    font-size: 1rem;
+  }
+
+  .cards {
+    gap: 14px;
+  }
+
+  .gift-card {
+    padding: 8px 10px 7px;
+    border-radius: 20px;
+  }
+
+  .gift-card::before {
+    top: -9px;
+    width: 70px;
+    height: 19px;
+  }
+
+  .gift-card__head {
+    gap: 7px;
+    padding: 2px 4px 6px;
+  }
+
+  .gift-card__number {
+    width: 27px;
+    height: 27px;
+    font-size: .8rem;
+  }
+
+  .gift-card__title {
+    font-size: .96rem;
+  }
+
+  .gift-card__tag {
+    padding: 3px 9px 4px;
+    font-size: .74rem;
+  }
+
+  .scratch-wrap {
+    aspect-ratio: 1.95;
+  }
+
+  .prize {
+    padding: 12px;
+  }
+
+  .card-hint {
+    margin-top: 5px;
+    min-height: 18px;
+  }
+
+  .surprises-progress {
+    margin-top: 6px;
+    min-height: 24px;
+  }
+
+  .site-footer {
+    margin-top: 6px;
+    line-height: 1.5;
+  }
+
+  .site-footer__script {
+    font-size: .9rem;
+    line-height: 1.25;
+  }
+}
+
 @media (max-height: 820px) and (min-width: 821px) {
   .page {
     padding-top: 44px;
